@@ -1,0 +1,12 @@
+[package]
+name = "macgamepane-graphics"
+version = "0.0.0"
+edition = "2021"
+description = "The layered retro game pane: a Metal shader background, an 8-bit indexed framebuffer with per-line palettes/overscan/front-back-asset buffers and a GPU blitter, a sprite layer, a text overlay, and input. Ported from MacModula2's IndexedPane.mod/ShaderPane.mod and SuperTerminalMetal's MetalRenderer (docs/DESIGN.md)."
+license = "BSD-2-Clause"
+publish = false
+
+[dependencies]
+macgamepane-objc = { path = "../objc" }
+metal = "0.33"
+core-graphics-types = "0.2"

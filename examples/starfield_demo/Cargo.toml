@@ -1,0 +1,16 @@
+[package]
+name = "starfield_demo"
+version = "0.0.0"
+edition = "2021"
+description = "End-to-end MacGamePane demo: shader background + scrolling indexed layer + animated sprites + keyboard input + a synthesized SFX + an ABC tune (docs/DESIGN.md)."
+license = "BSD-2-Clause"
+publish = false
+
+[[bin]]
+name = "starfield_demo"
+path = "src/main.rs"
+
+[dependencies]
+macgamepane-audio = { path = "../../audio" }
+macgamepane-graphics = { path = "../../graphics" }
+metal = "0.33"

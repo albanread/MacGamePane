@@ -1,0 +1,10 @@
+[package]
+name = "macgamepane-audio"
+version = "0.0.0"
+edition = "2021"
+description = "SFX synthesizer + ABC-notation tune player. Ported from MacModula2's Audio.mod/Abc.mod/WavFile.mod/SmfFile.mod (docs/DESIGN.md)."
+license = "BSD-2-Clause"
+publish = false
+
+[dependencies]
+macgamepane-objc = { path = "../objc" }

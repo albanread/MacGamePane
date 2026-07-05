@@ -1,0 +1,3 @@
+[workspace]
+members = ["objc", "audio", "graphics", "examples/starfield_demo"]
+resolver = "2"

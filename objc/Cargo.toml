@@ -1,0 +1,9 @@
+[package]
+name = "macgamepane-objc"
+version = "0.0.0"
+edition = "2021"
+description = "Minimal, dependency-free Cocoa/AppKit/AVFoundation/GameController bridge shared by the audio and graphics crates. Ported from MACVM's gui/src/objc.rs, itself following the same raw-dispatch approach MacModula2's own objc.rs uses."
+license = "BSD-2-Clause"
+publish = false
+
+[dependencies]
