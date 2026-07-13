@@ -243,6 +243,19 @@ impl IndexedPane {
         }
     }
 
+    /// Overwrites the active buffer from a caller slice of palette indices
+    /// (row-major, `world_width * world_height` bytes) in one copy — the bulk
+    /// path for CPU-generated frames (e.g. a software rasteriser) that would
+    /// otherwise cost one `pset` per pixel. Robust to any length: extra bytes
+    /// are ignored, and a short slice fills only the prefix (the tail keeps its
+    /// previous contents). `upload` then pushes the whole buffer to the GPU.
+    pub fn blit(&mut self, data: &[u8]) {
+        let buf = &mut self.buffers[self.active];
+        let n = data.len().min(buf.len());
+        buf[..n].copy_from_slice(&data[..n]);
+        self.dirty[self.active] = true;
+    }
+
     pub fn pget(&self, x: i64, y: i64) -> u8 {
         self.buffer_index(x, y).map(|i| self.buffers[self.active][i]).unwrap_or(TRANSPARENT)
     }
@@ -402,6 +415,23 @@ mod tests {
         assert_eq!(pane.pget(10, 20), 7);
         pane.set_active(FRONT);
         assert_eq!(pane.pget(10, 20), TRANSPARENT, "FRONT is a separate buffer from BACK");
+    }
+
+    #[test]
+    fn blit_bulk_copies_indices_and_is_length_safe() {
+        let mut pane = test_pane();
+        let mut data = vec![0u8; 640 * 480];
+        data[0] = 5; // (0,0)
+        data[1] = 9; // (1,0)
+        pane.blit(&data);
+        assert_eq!(pane.pget(0, 0), 5);
+        assert_eq!(pane.pget(1, 0), 9);
+        // A short slice fills only the prefix; an over-long one is truncated —
+        // neither panics.
+        pane.blit(&[42]);
+        assert_eq!(pane.pget(0, 0), 42);
+        pane.blit(&vec![7u8; 640 * 480 + 100]);
+        assert_eq!(pane.pget(0, 0), 7);
     }
 
     #[test]
