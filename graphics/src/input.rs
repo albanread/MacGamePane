@@ -33,6 +33,18 @@ pub fn key_held(key_code: u16) -> bool {
     HELD_KEYS.get(key_code as usize).map(|b| b.load(Ordering::Relaxed)).unwrap_or(false)
 }
 
+/// Clears all held-key state. A host should call this when its game view gains
+/// (or loses) focus: `HELD_KEYS` is only ever cleared by a `keyUp:` delivered
+/// to the game view, so a key still physically down across a focus change —
+/// e.g. an Escape that swaps the view out, whose `keyUp:` then goes to whatever
+/// replaced it — would otherwise stay stuck "held" and leak into the next
+/// session.
+pub fn clear_all() {
+    for b in HELD_KEYS.iter() {
+        b.store(false, Ordering::Relaxed);
+    }
+}
+
 extern "C" fn key_down_imp(_this: objc::Id, _cmd: objc::Sel, event: objc::Id) {
     let code = objc::send0_i64(event, objc::sel("keyCode")) as u16;
     if let Some(b) = HELD_KEYS.get(code as usize) {
@@ -136,6 +148,11 @@ impl Gamepad {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
+
+    // Tests that mutate the process-global HELD_KEYS must not run concurrently
+    // (clear_all touches every slot), so serialize them on one lock.
+    static KEY_STATE_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn key_held_defaults_to_false_and_is_out_of_range_safe() {
@@ -150,11 +167,24 @@ mod tests {
         // exercises the storage directly rather than routing through the
         // extern "C" IMPs (those are proven for real via the live demo /
         // manual keyboard testing, not headlessly — see docs/DESIGN.md).
+        let _guard = KEY_STATE_LOCK.lock().unwrap();
         let code = 40usize;
         HELD_KEYS[code].store(true, Ordering::Relaxed);
         assert!(key_held(code as u16));
         HELD_KEYS[code].store(false, Ordering::Relaxed);
         assert!(!key_held(code as u16));
+    }
+
+    #[test]
+    fn clear_all_releases_every_held_key() {
+        // A key left "held" (e.g. an Escape whose keyUp went to another view)
+        // must not survive into the next session — clear_all zeroes it.
+        let _guard = KEY_STATE_LOCK.lock().unwrap();
+        HELD_KEYS[40].store(true, Ordering::Relaxed);
+        HELD_KEYS[53].store(true, Ordering::Relaxed); // Escape
+        assert!(key_held(40) && key_held(53));
+        clear_all();
+        assert!(!key_held(40) && !key_held(53), "clear_all must release all keys");
     }
 
     #[test]
