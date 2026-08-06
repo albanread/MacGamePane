@@ -98,7 +98,10 @@ impl Sprites {
         let desc = metal::RenderPipelineDescriptor::new();
         desc.set_vertex_function(Some(&vertex_fn));
         desc.set_fragment_function(Some(&fragment_fn));
-        let color = desc.color_attachments().object_at(0).ok_or("no color attachment slot 0")?;
+        let color = desc
+            .color_attachments()
+            .object_at(0)
+            .ok_or("no color attachment slot 0")?;
         color.set_pixel_format(metal::MTLPixelFormat::BGRA8Unorm);
         color.set_blending_enabled(true);
         color.set_rgb_blend_operation(metal::MTLBlendOperation::Add);
@@ -108,7 +111,12 @@ impl Sprites {
         color.set_destination_rgb_blend_factor(metal::MTLBlendFactor::OneMinusSourceAlpha);
         color.set_destination_alpha_blend_factor(metal::MTLBlendFactor::OneMinusSourceAlpha);
         let pipeline = device.new_render_pipeline_state(&desc)?;
-        Ok(Self { device: device.clone(), defs: Vec::new(), instances: Vec::new(), pipeline })
+        Ok(Self {
+            device: device.clone(),
+            defs: Vec::new(),
+            instances: Vec::new(),
+            pipeline,
+        })
     }
 
     /// Defines sprite `id`'s first frame from `rows`: '/'-separated text
@@ -126,7 +134,12 @@ impl Sprites {
         tex_desc.set_usage(metal::MTLTextureUsage::ShaderRead);
         let texture = self.device.new_texture(&tex_desc);
         let region = metal::MTLRegion::new_2d(0, 0, width as u64, height as u64);
-        texture.replace_region(region, 0, pixels.as_ptr() as *const std::ffi::c_void, width as u64);
+        texture.replace_region(
+            region,
+            0,
+            pixels.as_ptr() as *const std::ffi::c_void,
+            width as u64,
+        );
 
         let palette = [[0.0f32, 0.0, 0.0, 1.0]; 16];
         let palette_buffer = self.device.new_buffer_with_data(
@@ -134,15 +147,26 @@ impl Sprites {
             (16 * std::mem::size_of::<[f32; 4]>()) as u64,
             metal::MTLResourceOptions::StorageModeShared,
         );
-        self.defs.push(SpriteDef { width, height, frame_textures: vec![texture], palette, palette_buffer, palette_dirty: false });
+        self.defs.push(SpriteDef {
+            width,
+            height,
+            frame_textures: vec![texture],
+            palette,
+            palette_buffer,
+            palette_dirty: false,
+        });
         Some(self.defs.len() - 1)
     }
 
     /// Appends another frame to `id` (same `rows` format, must match the
     /// first frame's width/height).
     pub fn add_frame(&mut self, id: usize, rows: &str) -> bool {
-        let Some(def) = self.defs.get(id) else { return false };
-        let Some((width, height, pixels)) = parse_sprite_rows(rows) else { return false };
+        let Some(def) = self.defs.get(id) else {
+            return false;
+        };
+        let Some((width, height, pixels)) = parse_sprite_rows(rows) else {
+            return false;
+        };
         if width != def.width || height != def.height {
             return false;
         }
@@ -153,7 +177,12 @@ impl Sprites {
         tex_desc.set_usage(metal::MTLTextureUsage::ShaderRead);
         let texture = self.device.new_texture(&tex_desc);
         let region = metal::MTLRegion::new_2d(0, 0, width as u64, height as u64);
-        texture.replace_region(region, 0, pixels.as_ptr() as *const std::ffi::c_void, width as u64);
+        texture.replace_region(
+            region,
+            0,
+            pixels.as_ptr() as *const std::ffi::c_void,
+            width as u64,
+        );
         self.defs[id].frame_textures.push(texture);
         true
     }
@@ -161,7 +190,8 @@ impl Sprites {
     pub fn sprite_rgb(&mut self, id: usize, index: u8, r: u8, g: u8, b: u8) {
         if let Some(def) = self.defs.get_mut(id) {
             if (index as usize) < 16 {
-                def.palette[index as usize] = [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0];
+                def.palette[index as usize] =
+                    [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0];
                 def.palette_dirty = true;
             }
         }
@@ -264,7 +294,9 @@ impl Sprites {
 
     /// Bounding-box overlap between two instances' current (scaled) extents.
     pub fn hit(&self, a: usize, b: usize) -> bool {
-        let (Some(ia), Some(ib)) = (self.instances.get(a), self.instances.get(b)) else { return false };
+        let (Some(ia), Some(ib)) = (self.instances.get(a), self.instances.get(b)) else {
+            return false;
+        };
         let da = &self.defs[ia.def];
         let db = &self.defs[ib.def];
         let (aw, ah) = (da.width as f64 * ia.scale, da.height as f64 * ia.scale);
@@ -301,7 +333,10 @@ impl Sprites {
         }
 
         let pass_desc = metal::RenderPassDescriptor::new();
-        let color = pass_desc.color_attachments().object_at(0).expect("color attachment slot 0");
+        let color = pass_desc
+            .color_attachments()
+            .object_at(0)
+            .expect("color attachment slot 0");
         color.set_texture(Some(target));
         color.set_load_action(metal::MTLLoadAction::Load);
         color.set_store_action(metal::MTLStoreAction::Store);
@@ -315,8 +350,14 @@ impl Sprites {
             let def = &self.defs[instance.def];
             let verts = quad_vertices(instance, def, scroll_x, scroll_y, viewport_w, viewport_h);
             let verts_ptr = verts.as_ptr() as *const std::ffi::c_void;
-            encoder.set_vertex_bytes(0, (verts.len() * std::mem::size_of::<Vertex>()) as u64, verts_ptr);
-            let uniforms = FragUniforms { alpha: instance.alpha as f32 };
+            encoder.set_vertex_bytes(
+                0,
+                (verts.len() * std::mem::size_of::<Vertex>()) as u64,
+                verts_ptr,
+            );
+            let uniforms = FragUniforms {
+                alpha: instance.alpha as f32,
+            };
             let uniforms_ptr = &uniforms as *const FragUniforms as *const std::ffi::c_void;
             encoder.set_fragment_bytes(0, std::mem::size_of::<FragUniforms>() as u64, uniforms_ptr);
             let frame = instance.frame.min(def.frame_textures.len() - 1);
@@ -328,7 +369,14 @@ impl Sprites {
     }
 }
 
-fn quad_vertices(instance: &SpriteInstance, def: &SpriteDef, scroll_x: f64, scroll_y: f64, viewport_w: f64, viewport_h: f64) -> [Vertex; 4] {
+fn quad_vertices(
+    instance: &SpriteInstance,
+    def: &SpriteDef,
+    scroll_x: f64,
+    scroll_y: f64,
+    viewport_w: f64,
+    viewport_h: f64,
+) -> [Vertex; 4] {
     let hw = def.width as f64 * instance.scale / 2.0;
     let hh = def.height as f64 * instance.scale / 2.0;
     let theta = instance.rotation_degrees.to_radians();
@@ -337,7 +385,12 @@ fn quad_vertices(instance: &SpriteInstance, def: &SpriteDef, scroll_x: f64, scro
     let screen_cy = instance.y - scroll_y;
 
     // Triangle-strip order: top-left, top-right, bottom-left, bottom-right.
-    let corners = [(-hw, -hh, 0.0, 0.0), (hw, -hh, 1.0, 0.0), (-hw, hh, 0.0, 1.0), (hw, hh, 1.0, 1.0)];
+    let corners = [
+        (-hw, -hh, 0.0, 0.0),
+        (hw, -hh, 1.0, 0.0),
+        (-hw, hh, 0.0, 1.0),
+        (hw, hh, 1.0, 1.0),
+    ];
     corners.map(|(lx, ly, u, v)| {
         let rx = lx * cos_t - ly * sin_t;
         let ry = lx * sin_t + ly * cos_t;
@@ -345,7 +398,10 @@ fn quad_vertices(instance: &SpriteInstance, def: &SpriteDef, scroll_x: f64, scro
         let screen_y = screen_cy + ry;
         let ndc_x = (screen_x / viewport_w) * 2.0 - 1.0;
         let ndc_y = 1.0 - (screen_y / viewport_h) * 2.0;
-        Vertex { pos: [ndc_x as f32, ndc_y as f32], uv: [u, v] }
+        Vertex {
+            pos: [ndc_x as f32, ndc_y as f32],
+            uv: [u, v],
+        }
     })
 }
 

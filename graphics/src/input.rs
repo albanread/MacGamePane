@@ -30,7 +30,10 @@ pub const KEY_SPACE: u16 = 49;
 /// Polls whether `key_code` is currently held. Matches `IndexedPane.mod`'s
 /// `KeyHeld` — a plain boolean-state read, not an event queue.
 pub fn key_held(key_code: u16) -> bool {
-    HELD_KEYS.get(key_code as usize).map(|b| b.load(Ordering::Relaxed)).unwrap_or(false)
+    HELD_KEYS
+        .get(key_code as usize)
+        .map(|b| b.load(Ordering::Relaxed))
+        .unwrap_or(false)
 }
 
 /// Clears all held-key state. A host should call this when its game view gains
@@ -74,7 +77,12 @@ pub fn key_capable_view_class() -> objc::Class {
     let ptr = *CLASS.get_or_init(|| {
         let superclass = objc::get_class("NSView");
         let cls = objc::allocate_class(superclass, "MacGamePaneKeyView");
-        objc::add_method(cls, objc::sel("acceptsFirstResponder"), accepts_first_responder_imp as *const _, "B@:");
+        objc::add_method(
+            cls,
+            objc::sel("acceptsFirstResponder"),
+            accepts_first_responder_imp as *const _,
+            "B@:",
+        );
         objc::add_method(cls, objc::sel("keyDown:"), key_down_imp as *const _, "v@:@");
         objc::add_method(cls, objc::sel("keyUp:"), key_up_imp as *const _, "v@:@");
         objc::register_class(cls);
@@ -109,7 +117,9 @@ impl Gamepad {
             let controller = objc::send1_i64(controllers, objc::sel("objectAtIndex:"), i);
             let extended = objc::send0(controller, objc::sel("extendedGamepad"));
             if !extended.is_null() {
-                return Some(Self { extended_gamepad: extended });
+                return Some(Self {
+                    extended_gamepad: extended,
+                });
             }
         }
         None
@@ -141,7 +151,10 @@ impl Gamepad {
 
     /// Left thumbstick, `-1..1` on each axis.
     pub fn left_stick(&self) -> (f32, f32) {
-        (self.axis_value("leftThumbstick", "xAxis"), self.axis_value("leftThumbstick", "yAxis"))
+        (
+            self.axis_value("leftThumbstick", "xAxis"),
+            self.axis_value("leftThumbstick", "yAxis"),
+        )
     }
 }
 
@@ -184,14 +197,20 @@ mod tests {
         HELD_KEYS[53].store(true, Ordering::Relaxed); // Escape
         assert!(key_held(40) && key_held(53));
         clear_all();
-        assert!(!key_held(40) && !key_held(53), "clear_all must release all keys");
+        assert!(
+            !key_held(40) && !key_held(53),
+            "clear_all must release all keys"
+        );
     }
 
     #[test]
     fn key_capable_view_class_registers_and_is_idempotent() {
         let a = key_capable_view_class();
         let b = key_capable_view_class();
-        assert_eq!(a as usize, b as usize, "must register the class exactly once");
+        assert_eq!(
+            a as usize, b as usize,
+            "must register the class exactly once"
+        );
     }
 
     #[test]

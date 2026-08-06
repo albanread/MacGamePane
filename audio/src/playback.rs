@@ -60,7 +60,13 @@ impl Default for Sfx {
 
 impl Sfx {
     pub fn new() -> Self {
-        Self { engine: objc::NIL, player: objc::NIL, format: objc::NIL, buffers: [objc::NIL; MAX_SFX], started: false }
+        Self {
+            engine: objc::NIL,
+            player: objc::NIL,
+            format: objc::NIL,
+            buffers: [objc::NIL; MAX_SFX],
+            started: false,
+        }
     }
 
     /// Creates and starts the live audio engine. `false` if it couldn't
@@ -75,10 +81,21 @@ impl Sfx {
         objc::send1_id(self.engine, objc::sel("attachNode:"), self.player);
 
         let format_alloc = objc::send0(objc::get_class("AVAudioFormat"), objc::sel("alloc"));
-        self.format = objc::send1_f64_i64(format_alloc, objc::sel("initStandardFormatWithSampleRate:channels:"), 44100.0, 2);
+        self.format = objc::send1_f64_i64(
+            format_alloc,
+            objc::sel("initStandardFormatWithSampleRate:channels:"),
+            44100.0,
+            2,
+        );
 
         let main_mixer = objc::send0(self.engine, objc::sel("mainMixerNode"));
-        objc::send3_id(self.engine, objc::sel("connect:to:format:"), self.player, main_mixer, self.format);
+        objc::send3_id(
+            self.engine,
+            objc::sel("connect:to:format:"),
+            self.player,
+            main_mixer,
+            self.format,
+        );
 
         let mut err: objc::Id = objc::NIL;
         let err_ptr = &mut err as *mut objc::Id as objc::Id;
@@ -104,7 +121,12 @@ impl Sfx {
         }
         let frames = (sound.samples.len() / 2) as i64; // interleaved stereo -> frame count
         let buffer_alloc = objc::send0(objc::get_class("AVAudioPCMBuffer"), objc::sel("alloc"));
-        let buffer = objc::send1_id_i64(buffer_alloc, objc::sel("initWithPCMFormat:frameCapacity:"), self.format, frames);
+        let buffer = objc::send1_id_i64(
+            buffer_alloc,
+            objc::sel("initWithPCMFormat:frameCapacity:"),
+            self.format,
+            frames,
+        );
         if buffer.is_null() {
             return;
         }
@@ -132,7 +154,12 @@ impl Sfx {
     /// immediately.
     pub fn play(&self, id: usize) {
         if self.started && id < MAX_SFX && !self.buffers[id].is_null() {
-            objc::send2_id(self.player, objc::sel("scheduleBuffer:completionHandler:"), self.buffers[id], objc::NIL);
+            objc::send2_id(
+                self.player,
+                objc::sel("scheduleBuffer:completionHandler:"),
+                self.buffers[id],
+                objc::NIL,
+            );
         }
     }
 }
@@ -160,16 +187,30 @@ impl Drop for Sfx {
 /// `PlayMidi`). The temp file and the player are cleaned up automatically
 /// once playback completes.
 pub fn play_tune_non_blocking(tune: &Tune) -> std::io::Result<()> {
-    let path = std::env::temp_dir().join(format!("macgamepane-{}-{}.mid", std::process::id(), tune.end_ms));
+    let path = std::env::temp_dir().join(format!(
+        "macgamepane-{}-{}.mid",
+        std::process::id(),
+        tune.end_ms
+    ));
     write_smf(&path, tune)?;
     std::thread::spawn(move || {
         objc::bootstrap();
         let url_str = objc::nsstring(&path.to_string_lossy());
-        let url = objc::send1_id(objc::get_class("NSURL"), objc::sel("fileURLWithPath:"), url_str);
+        let url = objc::send1_id(
+            objc::get_class("NSURL"),
+            objc::sel("fileURLWithPath:"),
+            url_str,
+        );
         let player_alloc = objc::send0(objc::get_class("AVMIDIPlayer"), objc::sel("alloc"));
         let mut err: objc::Id = objc::NIL;
         let err_ptr = &mut err as *mut objc::Id as objc::Id;
-        let player = objc::send3_id(player_alloc, objc::sel("initWithContentsOfURL:soundBankURL:error:"), url, objc::NIL, err_ptr);
+        let player = objc::send3_id(
+            player_alloc,
+            objc::sel("initWithContentsOfURL:soundBankURL:error:"),
+            url,
+            objc::NIL,
+            err_ptr,
+        );
         let _ = std::fs::remove_file(&path); // the file's been read into `player` already; safe to remove now
         if player.is_null() {
             return;
@@ -177,7 +218,9 @@ pub fn play_tune_non_blocking(tune: &Tune) -> std::io::Result<()> {
         objc::send0(player, objc::sel("prepareToPlay"));
         objc::send1_id(player, objc::sel("play:"), objc::NIL);
         let duration = objc::send0_f64(player, objc::sel("duration"));
-        std::thread::sleep(std::time::Duration::from_secs_f64((duration.max(0.0) + 0.1).min(600.0)));
+        std::thread::sleep(std::time::Duration::from_secs_f64(
+            (duration.max(0.0) + 0.1).min(600.0),
+        ));
         objc::send0(player, objc::sel("release"));
     });
     Ok(())
@@ -192,13 +235,20 @@ pub fn play_wav_non_blocking(path: &Path) {
         objc::bootstrap();
         let path_str = objc::nsstring(&path.to_string_lossy());
         let sound_alloc = objc::send0(objc::get_class("NSSound"), objc::sel("alloc"));
-        let sound = objc::send1_id_bool(sound_alloc, objc::sel("initWithContentsOfFile:byReference:"), path_str, true);
+        let sound = objc::send1_id_bool(
+            sound_alloc,
+            objc::sel("initWithContentsOfFile:byReference:"),
+            path_str,
+            true,
+        );
         if sound.is_null() {
             return;
         }
         let duration = objc::send0_f64(sound, objc::sel("duration"));
         objc::send0_bool(sound, objc::sel("play"));
-        std::thread::sleep(std::time::Duration::from_secs_f64((duration.max(0.0) + 0.1).min(600.0)));
+        std::thread::sleep(std::time::Duration::from_secs_f64(
+            (duration.max(0.0) + 0.1).min(600.0),
+        ));
         objc::send0(sound, objc::sel("release"));
     });
 }
@@ -222,7 +272,10 @@ mod tests {
         let _guard = AUDIO_TEST_LOCK.lock().unwrap();
         let mut sfx = Sfx::new();
         assert!(sfx.start(), "AVAudioEngine should start on any real Mac");
-        assert!(sfx.start(), "calling start() again should stay a no-op success");
+        assert!(
+            sfx.start(),
+            "calling start() again should stay a no-op success"
+        );
     }
 
     #[test]
@@ -241,6 +294,9 @@ mod tests {
         let tune = crate::abc::parse_tune("C4").expect("should parse");
         let start = std::time::Instant::now();
         play_tune_non_blocking(&tune).expect("should write the temp .mid file");
-        assert!(start.elapsed() < std::time::Duration::from_millis(200), "must not block on playback");
+        assert!(
+            start.elapsed() < std::time::Duration::from_millis(200),
+            "must not block on playback"
+        );
     }
 }

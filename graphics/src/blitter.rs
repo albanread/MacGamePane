@@ -131,11 +131,27 @@ impl Blitter {
         w: u32,
         h: u32,
     ) {
-        let params = BlitParams { src_x, src_y, dst_x, dst_y, w, h, op: 0, value: 0 };
-        self.dispatch(command_buffer, &self.copy_pipeline, Some(&pane.textures[src_slot]), &pane.textures[dst_slot], params);
+        let params = BlitParams {
+            src_x,
+            src_y,
+            dst_x,
+            dst_y,
+            w,
+            h,
+            op: 0,
+            value: 0,
+        };
+        self.dispatch(
+            command_buffer,
+            &self.copy_pipeline,
+            Some(&pane.textures[src_slot]),
+            &pane.textures[dst_slot],
+            params,
+        );
         for row in 0..h {
             for col in 0..w {
-                let v = pane.buffers[src_slot][pane.buffer_index_unchecked(src_x + col, src_y + row)];
+                let v =
+                    pane.buffers[src_slot][pane.buffer_index_unchecked(src_x + col, src_y + row)];
                 let i = pane.buffer_index_unchecked(dst_x + col, dst_y + row);
                 pane.buffers[dst_slot][i] = v;
             }
@@ -159,11 +175,27 @@ impl Blitter {
         w: u32,
         h: u32,
     ) {
-        let params = BlitParams { src_x, src_y, dst_x, dst_y, w, h, op: 0, value: 0 };
-        self.dispatch(command_buffer, &self.transparent_pipeline, Some(&pane.textures[src_slot]), &pane.textures[dst_slot], params);
+        let params = BlitParams {
+            src_x,
+            src_y,
+            dst_x,
+            dst_y,
+            w,
+            h,
+            op: 0,
+            value: 0,
+        };
+        self.dispatch(
+            command_buffer,
+            &self.transparent_pipeline,
+            Some(&pane.textures[src_slot]),
+            &pane.textures[dst_slot],
+            params,
+        );
         for row in 0..h {
             for col in 0..w {
-                let v = pane.buffers[src_slot][pane.buffer_index_unchecked(src_x + col, src_y + row)];
+                let v =
+                    pane.buffers[src_slot][pane.buffer_index_unchecked(src_x + col, src_y + row)];
                 if v == 0 {
                     continue;
                 }
@@ -190,11 +222,27 @@ impl Blitter {
         h: u32,
         op: MintermOp,
     ) {
-        let params = BlitParams { src_x, src_y, dst_x, dst_y, w, h, op: op as u32, value: 0 };
-        self.dispatch(command_buffer, &self.minterm_pipeline, Some(&pane.textures[src_slot]), &pane.textures[dst_slot], params);
+        let params = BlitParams {
+            src_x,
+            src_y,
+            dst_x,
+            dst_y,
+            w,
+            h,
+            op: op as u32,
+            value: 0,
+        };
+        self.dispatch(
+            command_buffer,
+            &self.minterm_pipeline,
+            Some(&pane.textures[src_slot]),
+            &pane.textures[dst_slot],
+            params,
+        );
         for row in 0..h {
             for col in 0..w {
-                let s = pane.buffers[src_slot][pane.buffer_index_unchecked(src_x + col, src_y + row)];
+                let s =
+                    pane.buffers[src_slot][pane.buffer_index_unchecked(src_x + col, src_y + row)];
                 let i = pane.buffer_index_unchecked(dst_x + col, dst_y + row);
                 let d = pane.buffers[dst_slot][i];
                 pane.buffers[dst_slot][i] = match op {
@@ -221,8 +269,23 @@ impl Blitter {
         h: u32,
         value: u8,
     ) {
-        let params = BlitParams { src_x: 0, src_y: 0, dst_x, dst_y, w, h, op: 0, value: value as u32 };
-        self.dispatch(command_buffer, &self.clear_pipeline, None, &pane.textures[dst_slot], params);
+        let params = BlitParams {
+            src_x: 0,
+            src_y: 0,
+            dst_x,
+            dst_y,
+            w,
+            h,
+            op: 0,
+            value: value as u32,
+        };
+        self.dispatch(
+            command_buffer,
+            &self.clear_pipeline,
+            None,
+            &pane.textures[dst_slot],
+            params,
+        );
         for row in 0..h {
             for col in 0..w {
                 let i = pane.buffer_index_unchecked(dst_x + col, dst_y + row);
@@ -307,8 +370,16 @@ mod tests {
         cb.wait_until_completed();
 
         pane.set_active(FRONT);
-        assert_eq!(pane.pget(21, 21), 7, "the one opaque source pixel should land");
-        assert_eq!(pane.pget(20, 20), 5, "transparent source pixels must not overwrite dest");
+        assert_eq!(
+            pane.pget(21, 21),
+            7,
+            "the one opaque source pixel should land"
+        );
+        assert_eq!(
+            pane.pget(20, 20),
+            5,
+            "transparent source pixels must not overwrite dest"
+        );
     }
 
     #[test]
@@ -340,6 +411,10 @@ mod tests {
         cb.wait_until_completed();
 
         assert_eq!(pane.pget(3, 3), 0);
-        assert_eq!(pane.pget(0, 0), 3, "outside the cleared rect stays untouched");
+        assert_eq!(
+            pane.pget(0, 0),
+            3,
+            "outside the cleared rect stays untouched"
+        );
     }
 }

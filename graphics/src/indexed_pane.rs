@@ -89,9 +89,17 @@ pub struct IndexedPane {
 }
 
 impl IndexedPane {
-    pub fn new(device: &metal::Device, world_width: u32, world_height: u32, viewport_width: u32, viewport_height: u32) -> Result<Self, String> {
+    pub fn new(
+        device: &metal::Device,
+        world_width: u32,
+        world_height: u32,
+        viewport_width: u32,
+        viewport_height: u32,
+    ) -> Result<Self, String> {
         if world_width < viewport_width || world_height < viewport_height {
-            return Err("world size must be >= viewport size (that's the overscan margin)".to_string());
+            return Err(
+                "world size must be >= viewport size (that's the overscan margin)".to_string(),
+            );
         }
 
         let tex_desc = metal::TextureDescriptor::new();
@@ -102,9 +110,14 @@ impl IndexedPane {
         // kernels read AND write these same textures directly (a bitblt
         // between two buffer slots), not just the render pipeline's
         // read-only sample in `Self::render`.
-        tex_desc.set_usage(metal::MTLTextureUsage::ShaderRead | metal::MTLTextureUsage::ShaderWrite);
-        let textures: Vec<metal::Texture> = (0..NUM_BUFFERS).map(|_| device.new_texture(&tex_desc)).collect();
-        let buffers: Vec<Vec<u8>> = (0..NUM_BUFFERS).map(|_| vec![0u8; (world_width * world_height) as usize]).collect();
+        tex_desc
+            .set_usage(metal::MTLTextureUsage::ShaderRead | metal::MTLTextureUsage::ShaderWrite);
+        let textures: Vec<metal::Texture> = (0..NUM_BUFFERS)
+            .map(|_| device.new_texture(&tex_desc))
+            .collect();
+        let buffers: Vec<Vec<u8>> = (0..NUM_BUFFERS)
+            .map(|_| vec![0u8; (world_width * world_height) as usize])
+            .collect();
 
         let palette_len = (viewport_height as usize) * 16 + 240;
         let palette = vec![[0.0f32, 0.0, 0.0, 1.0]; palette_len];
@@ -192,7 +205,10 @@ impl IndexedPane {
     /// Per-scanline colour, index in 1..=15 (0 is always transparent, never
     /// assignable), `line` in `0..viewport_height`.
     pub fn set_line_rgb(&mut self, line: u32, index: u8, r: u8, g: u8, b: u8) {
-        assert!((1..16).contains(&index), "index 1..15 are per-line — use set_rgb for 16..255");
+        assert!(
+            (1..16).contains(&index),
+            "index 1..15 are per-line — use set_rgb for 16..255"
+        );
         assert!(line < self.viewport_height, "line out of range");
         let k = (line as usize) * 16 + index as usize;
         self.palette[k] = [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0];
@@ -206,7 +222,13 @@ impl IndexedPane {
         for line in 0..self.viewport_height {
             for index in 1u8..16 {
                 let v = index as f32 / 15.0;
-                self.set_line_rgb(line, index, (v * 255.0) as u8, (v * 255.0) as u8, (v * 255.0) as u8);
+                self.set_line_rgb(
+                    line,
+                    index,
+                    (v * 255.0) as u8,
+                    (v * 255.0) as u8,
+                    (v * 255.0) as u8,
+                );
             }
         }
         for i in 0u16..240 {
@@ -257,7 +279,9 @@ impl IndexedPane {
     }
 
     pub fn pget(&self, x: i64, y: i64) -> u8 {
-        self.buffer_index(x, y).map(|i| self.buffers[self.active][i]).unwrap_or(TRANSPARENT)
+        self.buffer_index(x, y)
+            .map(|i| self.buffers[self.active][i])
+            .unwrap_or(TRANSPARENT)
     }
 
     pub fn fill_rect(&mut self, x: i64, y: i64, w: i64, h: i64, index: u8) {
@@ -299,7 +323,16 @@ impl IndexedPane {
         let mut y = 0;
         let mut err = 0;
         while x >= y {
-            for (dx, dy) in [(x, y), (y, x), (-y, x), (-x, y), (-x, -y), (-y, -x), (y, -x), (x, -y)] {
+            for (dx, dy) in [
+                (x, y),
+                (y, x),
+                (-y, x),
+                (-x, y),
+                (-x, -y),
+                (-y, -x),
+                (y, -x),
+                (x, -y),
+            ] {
                 self.pset(cx + dx, cy + dy, index);
             }
             y += 1;
@@ -339,15 +372,23 @@ impl IndexedPane {
     pub fn upload(&mut self) {
         if self.palette_dirty {
             let ptr = self.palette_buffer.contents() as *mut [f32; 4];
-            unsafe { std::ptr::copy_nonoverlapping(self.palette.as_ptr(), ptr, self.palette.len()) };
+            unsafe {
+                std::ptr::copy_nonoverlapping(self.palette.as_ptr(), ptr, self.palette.len())
+            };
             self.palette_dirty = false;
         }
         for slot in 0..NUM_BUFFERS {
             if !self.dirty[slot] {
                 continue;
             }
-            let region = metal::MTLRegion::new_2d(0, 0, self.world_width as u64, self.world_height as u64);
-            self.textures[slot].replace_region(region, 0, self.buffers[slot].as_ptr() as *const std::ffi::c_void, self.world_width as u64);
+            let region =
+                metal::MTLRegion::new_2d(0, 0, self.world_width as u64, self.world_height as u64);
+            self.textures[slot].replace_region(
+                region,
+                0,
+                self.buffers[slot].as_ptr() as *const std::ffi::c_void,
+                self.world_width as u64,
+            );
             self.dirty[slot] = false;
         }
     }
@@ -356,7 +397,12 @@ impl IndexedPane {
     /// `target`. `load_action` is almost always `Load` (so this draws over
     /// whatever `ShaderPane` already put there) — `Clear` only makes sense
     /// if this pane is the bottommost layer in a given frame.
-    pub fn render(&self, command_buffer: &metal::CommandBufferRef, target: &metal::TextureRef, load_action: metal::MTLLoadAction) {
+    pub fn render(
+        &self,
+        command_buffer: &metal::CommandBufferRef,
+        target: &metal::TextureRef,
+        load_action: metal::MTLLoadAction,
+    ) {
         let uniforms = Uniforms {
             scroll_x: self.scroll_x as f32,
             scroll_y: self.scroll_y as f32,
@@ -365,7 +411,10 @@ impl IndexedPane {
         };
 
         let pass_desc = metal::RenderPassDescriptor::new();
-        let color = pass_desc.color_attachments().object_at(0).expect("color attachment slot 0");
+        let color = pass_desc
+            .color_attachments()
+            .object_at(0)
+            .expect("color attachment slot 0");
         color.set_texture(Some(target));
         color.set_load_action(load_action);
         color.set_store_action(metal::MTLStoreAction::Store);
@@ -414,7 +463,11 @@ mod tests {
         pane.pset(10, 20, 7);
         assert_eq!(pane.pget(10, 20), 7);
         pane.set_active(FRONT);
-        assert_eq!(pane.pget(10, 20), TRANSPARENT, "FRONT is a separate buffer from BACK");
+        assert_eq!(
+            pane.pget(10, 20),
+            TRANSPARENT,
+            "FRONT is a separate buffer from BACK"
+        );
     }
 
     #[test]
@@ -469,7 +522,11 @@ mod tests {
         pane.cls(2);
         pane.swap_buffers();
         pane.set_active(FRONT);
-        assert_eq!(pane.pget(0, 0), 2, "old BACK content is now visible as FRONT");
+        assert_eq!(
+            pane.pget(0, 0),
+            2,
+            "old BACK content is now visible as FRONT"
+        );
     }
 
     #[test]
@@ -486,11 +543,17 @@ mod tests {
         let mut pane = test_pane();
         pane.set_line_rgb(5, 3, 10, 20, 30);
         let k_line = 5 * 16 + 3;
-        assert_eq!(pane.palette[k_line], [10.0 / 255.0, 20.0 / 255.0, 30.0 / 255.0, 1.0]);
+        assert_eq!(
+            pane.palette[k_line],
+            [10.0 / 255.0, 20.0 / 255.0, 30.0 / 255.0, 1.0]
+        );
 
         pane.set_rgb(200, 40, 50, 60);
         let k_global = (pane.viewport_height as usize) * 16 + (200 - 16);
-        assert_eq!(pane.palette[k_global], [40.0 / 255.0, 50.0 / 255.0, 60.0 / 255.0, 1.0]);
+        assert_eq!(
+            pane.palette[k_global],
+            [40.0 / 255.0, 50.0 / 255.0, 60.0 / 255.0, 1.0]
+        );
     }
 
     #[test]

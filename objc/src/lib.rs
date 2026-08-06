@@ -88,7 +88,8 @@ pub fn get_class(name: &str) -> Class {
 /// `sel_registerName(name)`.
 pub fn sel(name: &str) -> Sel {
     let c = CString::new(name).unwrap();
-    let f: extern "C" fn(*const i8) -> Sel = unsafe { std::mem::transmute(sym("sel_registerName")) };
+    let f: extern "C" fn(*const i8) -> Sel =
+        unsafe { std::mem::transmute(sym("sel_registerName")) };
     f(c.as_ptr())
 }
 
@@ -112,7 +113,9 @@ pub fn string_from_nsstring(nsstr: Id) -> String {
     if ptr.is_null() {
         return String::new();
     }
-    unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned()
+    unsafe { CStr::from_ptr(ptr) }
+        .to_string_lossy()
+        .into_owned()
 }
 
 // ── Typed message sends, one per ABI shape actually used ───────────────────
@@ -172,14 +175,22 @@ pub fn send2_id(recv: Id, s: Sel, a: Id, b: Id) -> Id {
 /// assumed — the manual event-pump loop in `window.rs` is the one place
 /// this project rolls its own `NSApplication` run loop instead of calling
 /// `-[NSApplication run]`.
-pub fn send_next_event(recv: Id, s: Sel, mask: u64, until_date: Id, in_mode: Id, dequeue: bool) -> Id {
+pub fn send_next_event(
+    recv: Id,
+    s: Sel,
+    mask: u64,
+    until_date: Id,
+    in_mode: Id,
+    dequeue: bool,
+) -> Id {
     let f: extern "C" fn(Id, Sel, u64, Id, Id, bool) -> Id =
         unsafe { std::mem::transmute(msg_send_ptr()) };
     f(recv, s, mask, until_date, in_mode, dequeue)
 }
 
 pub fn send3_id(recv: Id, s: Sel, a: Id, b: Id, c: Id) -> Id {
-    let f: extern "C" fn(Id, Sel, Id, Id, Id) -> Id = unsafe { std::mem::transmute(msg_send_ptr()) };
+    let f: extern "C" fn(Id, Sel, Id, Id, Id) -> Id =
+        unsafe { std::mem::transmute(msg_send_ptr()) };
     f(recv, s, a, b, c)
 }
 

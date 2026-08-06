@@ -43,8 +43,15 @@ impl GameWindow {
     pub fn create(title: &str, width: f64, height: f64) -> Option<Self> {
         objc::bootstrap();
 
-        let app = objc::send0(objc::get_class("NSApplication"), objc::sel("sharedApplication"));
-        objc::send1_i64(app, objc::sel("setActivationPolicy:"), NS_APPLICATION_ACTIVATION_POLICY_REGULAR);
+        let app = objc::send0(
+            objc::get_class("NSApplication"),
+            objc::sel("sharedApplication"),
+        );
+        objc::send1_i64(
+            app,
+            objc::sel("setActivationPolicy:"),
+            NS_APPLICATION_ACTIVATION_POLICY_REGULAR,
+        );
 
         let device = metal::Device::system_default()?;
         let command_queue = device.new_command_queue();
@@ -88,7 +95,14 @@ impl GameWindow {
         objc::send1_id(window, objc::sel("makeFirstResponder:"), view);
         objc::send1_bool(app, objc::sel("activateIgnoringOtherApps:"), true);
 
-        Some(Self { device, command_queue, layer, view, window, app })
+        Some(Self {
+            device,
+            command_queue,
+            layer,
+            view,
+            window,
+            app,
+        })
     }
 
     /// The next presentable texture, or `None` if the compositor has none

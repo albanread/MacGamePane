@@ -43,7 +43,12 @@ impl Voice {
         Self {
             waveform: Waveform::Sine,
             frequency: 440.0,
-            envelope: Adsr { attack: 0.01, decay: 0.1, sustain: 0.7, release: 0.2 },
+            envelope: Adsr {
+                attack: 0.01,
+                decay: 0.1,
+                sustain: 0.7,
+                release: 0.2,
+            },
             volume: 1.0,
             gate: false,
             stage: EnvStage::Idle,
@@ -68,7 +73,8 @@ impl Voice {
                 if self.envelope.decay <= 0.0 {
                     self.envelope.sustain
                 } else {
-                    1.0 - (self.stage_time / self.envelope.decay).min(1.0) * (1.0 - self.envelope.sustain)
+                    1.0 - (self.stage_time / self.envelope.decay).min(1.0)
+                        * (1.0 - self.envelope.sustain)
                 }
             }
             EnvStage::Sustain => self.envelope.sustain,
@@ -76,7 +82,8 @@ impl Voice {
                 if self.envelope.release <= 0.0 {
                     0.0
                 } else {
-                    self.envelope.sustain * (1.0 - (self.stage_time / self.envelope.release).min(1.0))
+                    self.envelope.sustain
+                        * (1.0 - (self.stage_time / self.envelope.release).min(1.0))
                 }
             }
         }
@@ -114,7 +121,9 @@ pub struct VoiceBank {
 
 impl VoiceBank {
     pub fn new(count: usize) -> Self {
-        Self { voices: (0..count).map(|_| Voice::new()).collect() }
+        Self {
+            voices: (0..count).map(|_| Voice::new()).collect(),
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -163,7 +172,10 @@ impl VoiceBank {
     }
 
     pub fn is_voice_active(&self, voice: usize) -> bool {
-        self.voices.get(voice).map(Voice::is_active).unwrap_or(false)
+        self.voices
+            .get(voice)
+            .map(Voice::is_active)
+            .unwrap_or(false)
     }
 
     /// Renders `frames` mono samples, summing every active voice and
@@ -209,18 +221,32 @@ mod tests {
     #[test]
     fn note_on_activates_a_voice_and_note_off_eventually_idles_it() {
         let mut bank = VoiceBank::new(1);
-        bank.set_envelope(0, Adsr { attack: 0.0, decay: 0.0, sustain: 1.0, release: 0.01 });
+        bank.set_envelope(
+            0,
+            Adsr {
+                attack: 0.0,
+                decay: 0.0,
+                sustain: 1.0,
+                release: 0.01,
+            },
+        );
         bank.note_on(0, Waveform::Sine, 440.0);
         assert!(bank.is_voice_active(0));
 
         let mut rng = Lcg::new(1);
         bank.render(100, 44100, &mut rng); // still well within sustain
-        assert!(bank.is_voice_active(0), "sustain should hold indefinitely while gated");
+        assert!(
+            bank.is_voice_active(0),
+            "sustain should hold indefinitely while gated"
+        );
 
         bank.note_off(0);
         // release=0.01s at 44100Hz = 441 frames; render enough to finish it.
         bank.render(1000, 44100, &mut rng);
-        assert!(!bank.is_voice_active(0), "should have released to idle by now");
+        assert!(
+            !bank.is_voice_active(0),
+            "should have released to idle by now"
+        );
     }
 
     #[test]
@@ -244,19 +270,38 @@ mod tests {
             b2.render(64, 44100, &mut Lcg::new(1))
         };
         let out = bank.render(64, 44100, &mut rng);
-        assert_eq!(out, with_two, "an idle second voice must not change the mix");
+        assert_eq!(
+            out, with_two,
+            "an idle second voice must not change the mix"
+        );
     }
 
     #[test]
     fn multiple_voices_sum_together() {
         let mut solo = VoiceBank::new(1);
-        solo.set_envelope(0, Adsr { attack: 0.0, decay: 0.0, sustain: 1.0, release: 0.0 });
+        solo.set_envelope(
+            0,
+            Adsr {
+                attack: 0.0,
+                decay: 0.0,
+                sustain: 1.0,
+                release: 0.0,
+            },
+        );
         solo.note_on(0, Waveform::Square, 100.0);
         let solo_out = solo.render(4, 44100, &mut Lcg::new(1));
 
         let mut duo = VoiceBank::new(2);
         for v in 0..2 {
-            duo.set_envelope(v, Adsr { attack: 0.0, decay: 0.0, sustain: 1.0, release: 0.0 });
+            duo.set_envelope(
+                v,
+                Adsr {
+                    attack: 0.0,
+                    decay: 0.0,
+                    sustain: 1.0,
+                    release: 0.0,
+                },
+            );
             duo.note_on(v, Waveform::Square, 100.0);
         }
         let duo_out = duo.render(4, 44100, &mut Lcg::new(1));

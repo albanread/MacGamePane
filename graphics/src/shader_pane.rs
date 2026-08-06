@@ -65,7 +65,15 @@ impl ShaderPane {
             .set_pixel_format(metal::MTLPixelFormat::BGRA8Unorm);
 
         let pipeline = device.new_render_pipeline_state(&desc)?;
-        Ok(Self { pipeline, uniforms: Uniforms { time: 0.0, aspect: 1.0, params: [0.0; 8] }, start_time: Instant::now() })
+        Ok(Self {
+            pipeline,
+            uniforms: Uniforms {
+                time: 0.0,
+                aspect: 1.0,
+                params: [0.0; 8],
+            },
+            start_time: Instant::now(),
+        })
     }
 
     /// Sets `u.p[i]` (`i` in 0..8), matching `ShaderPane.mod`'s `SetParam`.
@@ -90,7 +98,10 @@ impl ShaderPane {
         self.uniforms.time = self.time();
 
         let pass_desc = metal::RenderPassDescriptor::new();
-        let color = pass_desc.color_attachments().object_at(0).expect("color attachment slot 0");
+        let color = pass_desc
+            .color_attachments()
+            .object_at(0)
+            .expect("color attachment slot 0");
         color.set_texture(Some(target));
         color.set_load_action(metal::MTLLoadAction::Clear);
         color.set_store_action(metal::MTLStoreAction::Store);

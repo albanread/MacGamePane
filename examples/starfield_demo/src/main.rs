@@ -10,7 +10,10 @@
 //! playing once at startup, non-blocking.
 
 use macgamepane_audio::{abc, playback, synth};
-use macgamepane_graphics::{indexed_pane::IndexedPane, input, shader_pane::ShaderPane, sprites::Sprites, text_overlay::TextOverlay, window::GameWindow};
+use macgamepane_graphics::{
+    indexed_pane::IndexedPane, input, shader_pane::ShaderPane, sprites::Sprites,
+    text_overlay::TextOverlay, window::GameWindow,
+};
 
 const VIEWPORT_W: u32 = 480;
 const VIEWPORT_H: u32 = 320;
@@ -43,8 +46,14 @@ fn build_world_pattern(pane: &mut IndexedPane) {
     // indistinguishable from each other AND from the old index-16
     // background. Explicit, widely-spaced colours instead, so the pattern
     // is actually legible rather than "everything's red."
-    const BRICK_COLORS: [(u8, u8, u8); 6] =
-        [(180, 60, 60), (200, 130, 40), (170, 170, 60), (60, 160, 90), (60, 120, 190), (140, 70, 170)];
+    const BRICK_COLORS: [(u8, u8, u8); 6] = [
+        (180, 60, 60),
+        (200, 130, 40),
+        (170, 170, 60),
+        (60, 160, 90),
+        (60, 120, 190),
+        (140, 70, 170),
+    ];
     for (i, &(r, g, b)) in BRICK_COLORS.iter().enumerate() {
         pane.set_rgb(17 + i as u8, r, g, b);
     }
@@ -79,20 +88,32 @@ fn build_world_pattern(pane: &mut IndexedPane) {
     // the visible viewport rows, independent of the global brick colours.
     for line in 0..VIEWPORT_H {
         let t = line as f64 / VIEWPORT_H as f64;
-        pane.set_line_rgb(line, 1, (t * 40.0) as u8, (t * 10.0) as u8, (60.0 + t * 80.0) as u8);
+        pane.set_line_rgb(
+            line,
+            1,
+            (t * 40.0) as u8,
+            (t * 10.0) as u8,
+            (60.0 + t * 80.0) as u8,
+        );
     }
 }
 
 fn main() {
-    let Some(window) = GameWindow::create("MacGamePane — starfield_demo", VIEWPORT_W as f64, VIEWPORT_H as f64) else {
+    let Some(window) = GameWindow::create(
+        "MacGamePane — starfield_demo",
+        VIEWPORT_W as f64,
+        VIEWPORT_H as f64,
+    ) else {
         eprintln!("no Metal device on this machine — cannot run the demo");
         return;
     };
 
-    let mut shader_pane = ShaderPane::new(&window.device, STARFIELD_SHADER).expect("starfield shader should compile");
+    let mut shader_pane =
+        ShaderPane::new(&window.device, STARFIELD_SHADER).expect("starfield shader should compile");
     shader_pane.set_aspect(VIEWPORT_W as f32 / VIEWPORT_H as f32);
 
-    let mut pane = IndexedPane::new(&window.device, WORLD_W, WORLD_H, VIEWPORT_W, VIEWPORT_H).expect("indexed pane should initialize");
+    let mut pane = IndexedPane::new(&window.device, WORLD_W, WORLD_H, VIEWPORT_W, VIEWPORT_H)
+        .expect("indexed pane should initialize");
     build_world_pattern(&mut pane);
 
     // An 8x8 coin disc (the original 4x4 was too small to read as anything
@@ -104,7 +125,10 @@ fn main() {
     let coin_def = sprites
         .define_sprite("..1111../.111111./11122111/11122111/11122111/11122111/.111111./..1111..")
         .expect("valid 8x8 sprite");
-    sprites.add_frame(coin_def, "..1111../.111111./12211111/12211111/11112211/11112211/.111111./..1111..");
+    sprites.add_frame(
+        coin_def,
+        "..1111../.111111./12211111/12211111/11112211/11112211/.111111./..1111..",
+    );
     sprites.sprite_rgb(coin_def, 1, 255, 215, 0);
     sprites.sprite_rgb(coin_def, 2, 255, 255, 180);
     sprites.sprite_rgb(coin_def, 3, 255, 235, 100);
@@ -129,7 +153,8 @@ fn main() {
     sprites.set_scale(player, 4.0);
     sprites.animate(player, 6.0);
 
-    let mut text = TextOverlay::new(&window.device, VIEWPORT_W, VIEWPORT_H).expect("text overlay should initialize");
+    let mut text = TextOverlay::new(&window.device, VIEWPORT_W, VIEWPORT_H)
+        .expect("text overlay should initialize");
 
     let mut sfx = macgamepane_audio::playback::Sfx::new();
     sfx.start();
@@ -160,7 +185,11 @@ fn main() {
         if input::key_held(input::KEY_DOWN) {
             dy += 2.0;
         }
-        sprites.move_to(player, sprites.sprite_x(player) + dx, sprites.sprite_y(player) + dy);
+        sprites.move_to(
+            player,
+            sprites.sprite_x(player) + dx,
+            sprites.sprite_y(player) + dy,
+        );
 
         // Slow automatic scroll, matching the coin drift, plus whatever the
         // player's own movement nudges — proves the overscan margin by
@@ -178,16 +207,25 @@ fn main() {
 
         pane.upload();
         text.clear();
-        text.draw_text(4, 4, "0-9 :- DEMO", 220, 220, 255);
+        text.draw_text(4, 4, "0-9 :- DEMO", 220, 220, 255, 1);
         text.upload();
 
-        let Some(drawable) = win.next_drawable() else { return };
+        let Some(drawable) = win.next_drawable() else {
+            return;
+        };
         let texture = drawable.texture();
         let command_buffer = win.command_queue.new_command_buffer();
 
         shader_pane.render(command_buffer, texture);
         pane.render(command_buffer, texture, metal::MTLLoadAction::Load);
-        sprites.render(command_buffer, texture, scroll_x, scroll_y, VIEWPORT_W as f64, VIEWPORT_H as f64);
+        sprites.render(
+            command_buffer,
+            texture,
+            scroll_x,
+            scroll_y,
+            VIEWPORT_W as f64,
+            VIEWPORT_H as f64,
+        );
         text.render(command_buffer, texture);
 
         command_buffer.present_drawable(drawable);

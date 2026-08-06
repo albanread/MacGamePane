@@ -465,8 +465,7 @@ impl Parser {
                             pos += 1;
                         }
                         if pos < len && is_note(ln[pos]) {
-                            if let Some((nmidi, mut ndn, mut ndd)) = self.parse_note(ln, &mut pos)
-                            {
+                            if let Some((nmidi, mut ndn, mut ndd)) = self.parse_note(ln, &mut pos) {
                                 if broken_longer {
                                     ndd *= 2;
                                 } else {
@@ -500,9 +499,7 @@ impl Parser {
         let mut tied = true;
         while tied {
             let mut scan = *pos;
-            while scan < len
-                && matches!(ln[scan], b' ' | b'\t' | 13 | b'|' | b':')
-            {
+            while scan < len && matches!(ln[scan], b' ' | b'\t' | 13 | b'|' | b':') {
                 scan += 1;
             }
             if scan >= len || !is_note(ln[scan]) {
@@ -852,7 +849,13 @@ impl Parser {
             });
         }
         self.sort_events();
-        let max_end = self.tune.events.iter().map(|e| e.time_ms).max().unwrap_or(0);
+        let max_end = self
+            .tune
+            .events
+            .iter()
+            .map(|e| e.time_ms)
+            .max()
+            .unwrap_or(0);
         self.tune.bpm = self.bpm as u32;
         self.tune.end_ms = max_end;
         self.tune
@@ -1148,7 +1151,11 @@ mod tests {
         assert_eq!(tune.events[0].status, 0xC0);
         assert_eq!(tune.events[0].time_ms, 0);
 
-        let first_note_on = tune.events.iter().find(|e| e.status == 0x90).expect("expected a note-on");
+        let first_note_on = tune
+            .events
+            .iter()
+            .find(|e| e.status == 0x90)
+            .expect("expected a note-on");
         assert_eq!(first_note_on.time_ms, 0);
         assert_eq!(first_note_on.d1, MIDI_C4);
     }
@@ -1171,7 +1178,10 @@ mod tests {
     fn no_key_signature_f_is_natural() {
         let tune = parse_tune("F2").expect("should parse");
         let note_on = tune.events.iter().find(|e| e.status == 0x90).unwrap();
-        assert_eq!(note_on.d1, 53, "F should be natural (F4=53 under this dialect's C=48) with no key sig");
+        assert_eq!(
+            note_on.d1, 53,
+            "F should be natural (F4=53 under this dialect's C=48) with no key sig"
+        );
     }
 
     #[test]
@@ -1182,7 +1192,11 @@ mod tests {
         let note_ons: Vec<_> = tune.events.iter().filter(|e| e.status == 0x90).collect();
         let note_offs: Vec<_> = tune.events.iter().filter(|e| e.status == 0x80).collect();
         assert_eq!(note_ons.len(), 1, "tied notes should merge to one note-on");
-        assert_eq!(note_offs.len(), 1, "tied notes should merge to one note-off");
+        assert_eq!(
+            note_offs.len(),
+            1,
+            "tied notes should merge to one note-off"
+        );
         // duration = 2 + 2 = 4 eighth-units = 4/8 whole = 0.5 whole notes;
         // msPerWhole = 4*60000/120 = 2000ms -> 1000ms duration.
         assert_eq!(note_ons[0].time_ms, 0);
@@ -1249,7 +1263,8 @@ mod tests {
         // including "". The doc comment doesn't match the code it's
         // documenting; this test follows the real, verified behavior, not
         // the comment's claim.
-        let tune = parse_tune("").expect("even empty input produces the trailing ProgramChange event");
+        let tune =
+            parse_tune("").expect("even empty input produces the trailing ProgramChange event");
         assert_eq!(tune.events.len(), 1);
         assert_eq!(tune.events[0].status, 0xC0);
     }

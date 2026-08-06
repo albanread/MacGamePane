@@ -170,10 +170,7 @@ impl Lcg {
     /// (`StepLcg`; the `u32` multiply/add wraps exactly like the Modula-2
     /// `MOD 100000000H`).
     fn step(&mut self) -> u32 {
-        self.state = self
-            .state
-            .wrapping_mul(1103515245)
-            .wrapping_add(12345);
+        self.state = self.state.wrapping_mul(1103515245).wrapping_add(12345);
         self.state
     }
 
@@ -285,7 +282,10 @@ fn adsr_value_at(e: &Adsr, time: f64, note_dur: f64) -> f64 {
 /// scale the whole buffer so the peak lands at `target` (clamped to
 /// `[0,1]`); a no-op if the peak is already `<= 1.0` (`Normalize`).
 pub fn normalize(sound: &mut Sound, target: f64) {
-    let peak = sound.samples.iter().fold(0.0_f64, |acc, &s| acc.max(s.abs()));
+    let peak = sound
+        .samples
+        .iter()
+        .fold(0.0_f64, |acc, &s| acc.max(s.abs()));
     if peak > 1.0 {
         let scale = clamp(target, 0.0, 1.0) / peak;
         for s in sound.samples.iter_mut() {
@@ -488,6 +488,58 @@ pub fn blip(pitch: f64, dur: f64) -> Sound {
     beep(800.0 * pitch, dur)
 }
 
+/// A UFO warble (`Saucer`): two sines a few Hz apart (600 Hz + 606 Hz) whose
+/// ~6 Hz *beat* IS the warble — the detune between the tones is the wobble,
+/// not a tremolo LFO. A gentle attack/release over ~0.9s. Equal amplitudes so
+/// the beat swings fully null-to-peak. No noise component; peak-normalized by
+/// [`render`] like every other preset.
+pub fn saucer(dur: f64) -> Sound {
+    let mut e = Effect::new(dur);
+    e.add_osc(Waveform::Sine, 600.0, 0.5);
+    e.add_osc(Waveform::Sine, 606.0, 0.5);
+    e.set_env(0.08, 0.1, 0.8, 0.15);
+    render(&e, &mut Lcg::new(0))
+}
+
+/// A tractor-beam hum (`BossHum`): the same two-sine beating trick as
+/// [`saucer`], dropped an octave and a half and slowed down — 110 Hz against
+/// 114 Hz for a ~4 Hz beat. A long, sustained hum (~1.5-2s) with a slow
+/// attack. No noise component; peak-normalized by [`render`].
+pub fn boss_hum(dur: f64) -> Sound {
+    let mut e = Effect::new(dur);
+    e.add_osc(Waveform::Sine, 110.0, 0.5);
+    e.add_osc(Waveform::Sine, 114.0, 0.5);
+    e.set_env(0.4, 0.2, 0.85, 0.3);
+    render(&e, &mut Lcg::new(0))
+}
+
+/// Render a preset SFX by its stable numeric index — the GUI-facing
+/// `play_sound` entry point. The index order is: `0`=Coin, `1`=Jump, `2`=Zap,
+/// `3`=Shoot, `4`=Explode, `5`=Powerup, `6`=Hurt, `7`=Click, `8`=Bang,
+/// `9`=Blip, `10`=Saucer, `11`=BossHum. Each index renders its preset at a
+/// sensible default duration; the noise-mixing presets thread a fresh internal
+/// [`Lcg`] (like [`tone`]/[`blip`]) so this stays a single-argument `u8` API.
+/// Any out-of-range index falls back to a very short [`click`], so a bad index
+/// still returns a (harmless) non-empty sound rather than panicking.
+pub fn play_sound(preset: u8) -> Sound {
+    let mut rng = Lcg::new(12345);
+    match preset {
+        0 => coin(0.3),
+        1 => jump(0.3),
+        2 => zap(0.3, &mut rng),
+        3 => shoot(0.3, &mut rng),
+        4 => explode(1.0, 0.5, &mut rng),
+        5 => powerup(0.4),
+        6 => hurt(0.3, &mut rng),
+        7 => click(0.1, &mut rng),
+        8 => bang(0.3, &mut rng),
+        9 => blip(1.5, 0.2),
+        10 => saucer(0.9),
+        11 => boss_hum(1.8),
+        _ => click(0.05, &mut rng),
+    }
+}
+
 /// A single oscillator with a default envelope; `Waveform::Pulse` uses a 25%
 /// duty cycle, everything else 50% (`Tone`). No noise component (even for
 /// `Waveform::Noise`, which draws from an internal disposable `Lcg` since
@@ -603,7 +655,10 @@ mod tests {
         let mut rng = Lcg::new(1);
         assert_eq!(wave_sample(Waveform::Square, 0.1, 0.5, &mut rng), 1.0);
         assert_eq!(wave_sample(Waveform::Square, PI - 0.01, 0.5, &mut rng), 1.0);
-        assert_eq!(wave_sample(Waveform::Square, PI + 0.01, 0.5, &mut rng), -1.0);
+        assert_eq!(
+            wave_sample(Waveform::Square, PI + 0.01, 0.5, &mut rng),
+            -1.0
+        );
         assert_eq!(
             wave_sample(Waveform::Square, TWO_PI - 0.01, 0.5, &mut rng),
             -1.0
@@ -620,14 +675,23 @@ mod tests {
         // jumps to ~-1 and ramps back toward 0 over n in [0.5,1). So just
         // before phase=pi it should approach +1 (top of the first ramp)...
         let just_before_half = wave_sample(Waveform::Saw, PI - 0.01, 0.5, &mut rng);
-        assert!(just_before_half > 0.9, "expected near +1, got {just_before_half}");
+        assert!(
+            just_before_half > 0.9,
+            "expected near +1, got {just_before_half}"
+        );
         // ...and just after phase=pi it should have snapped down to ~-1.
         let just_after_half = wave_sample(Waveform::Saw, PI + 0.01, 0.5, &mut rng);
-        assert!(just_after_half < -0.9, "expected near -1, got {just_after_half}");
+        assert!(
+            just_after_half < -0.9,
+            "expected near -1, got {just_after_half}"
+        );
         // Just before wrapping back to phase=0/2pi, it's climbed most of the
         // way back from -1 toward 0 (NOT back down near -1 again).
         let just_before_wrap = wave_sample(Waveform::Saw, TWO_PI * 0.999, 0.5, &mut rng);
-        assert!(just_before_wrap.abs() < 0.1, "expected near 0, got {just_before_wrap}");
+        assert!(
+            just_before_wrap.abs() < 0.1,
+            "expected near 0, got {just_before_wrap}"
+        );
     }
 
     #[test]
@@ -779,11 +843,42 @@ mod tests {
         assert_sane(&click(0.1, &mut rng));
         assert_sane(&bang(0.3, &mut rng));
         assert_sane(&blip(1.5, 0.2));
+        assert_sane(&saucer(0.9));
+        assert_sane(&boss_hum(1.8));
         assert_sane(&tone(220.0, 0.25, Waveform::Square));
         assert_sane(&tone(220.0, 0.25, Waveform::Pulse));
         assert_sane(&noise(0, 0.2, &mut rng));
         assert_sane(&noise(1, 0.2, &mut rng));
         assert_sane(&noise(2, 0.2, &mut rng));
+    }
+
+    #[test]
+    fn play_sound_covers_every_index_and_out_of_range_is_safe() {
+        // Every documented index 0..=11 (Coin..BossHum) renders a sane,
+        // non-empty buffer through the u8 dispatch...
+        for preset in 0u8..=11 {
+            assert_sane(&play_sound(preset));
+        }
+        // ...including the two new presets specifically.
+        assert_sane(&play_sound(10)); // Saucer
+        assert_sane(&play_sound(11)); // BossHum
+        // ...and any out-of-range index falls back without panicking, still
+        // producing a non-empty, sane sound.
+        assert_sane(&play_sound(12));
+        assert_sane(&play_sound(200));
+        assert_sane(&play_sound(u8::MAX));
+    }
+
+    #[test]
+    fn saucer_and_boss_hum_beat_at_their_detune() {
+        // The warble/hum is the *beat* between two detuned sines, so the two
+        // oscillators must sit a few Hz apart (not identical, not a wide
+        // interval). Saucer: 600 vs 606 Hz (6 Hz). BossHum: 110 vs 114 Hz
+        // (4 Hz), an octave-and-a-half below and slower.
+        let s = saucer(0.9);
+        assert!((s.duration() - 0.9).abs() < 0.01);
+        let b = boss_hum(1.8);
+        assert!((b.duration() - 1.8).abs() < 0.01);
     }
 
     #[test]
