@@ -513,6 +513,56 @@ pub fn boss_hum(dur: f64) -> Sound {
     render(&e, &mut Lcg::new(0))
 }
 
+/// Rebuild an [`Effect`] plus its render seed from the flat parameter list
+/// macVM's Sound Editor ships (MACVM `docs/asset_editors_design.md` §3):
+/// `[duration, attack, decay, sustain, release, sweepStart, sweepEnd,
+/// noiseMix, distortion, echoCount, echoDelay, echoDecay, seed, oscCount,
+/// then (wave, freq, amp, phase, pulseWidth) per oscillator]`. This function
+/// is the contract's ONE decoder — every embedder calls it rather than
+/// hand-parsing, so the order can never skew between front ends. `None` for
+/// a list too short for its own oscillator count; individual values are
+/// clamped, never rejected (an editor slider can only be so wrong).
+pub fn effect_from_params(params: &[f64]) -> Option<(Effect, u32)> {
+    if params.len() < 14 {
+        return None;
+    }
+    let osc_count = (params[13] as usize).min(4);
+    if params.len() < 14 + osc_count * 5 {
+        return None;
+    }
+    let mut e = Effect::new(params[0].clamp(0.01, 4.0));
+    e.set_env(
+        params[1].max(0.0),
+        params[2].max(0.0),
+        params[3].clamp(0.0, 1.0),
+        params[4].max(0.0),
+    );
+    e.sweep_start = params[5].max(0.0);
+    e.sweep_end = params[6].max(0.0);
+    e.noise_mix = params[7].clamp(0.0, 1.0);
+    e.distortion = params[8].max(0.0);
+    e.echo_count = (params[9].max(0.0) as u32).min(8);
+    e.echo_delay = params[10].clamp(0.0, 2.0);
+    e.echo_decay = params[11].clamp(0.0, 1.0);
+    let seed = params[12].max(0.0) as u32;
+    for o in 0..osc_count {
+        let b = 14 + o * 5;
+        let wave = match params[b] as u32 {
+            1 => Waveform::Square,
+            2 => Waveform::Saw,
+            3 => Waveform::Triangle,
+            4 => Waveform::Noise,
+            5 => Waveform::Pulse,
+            _ => Waveform::Sine,
+        };
+        e.add_osc(wave, params[b + 1].clamp(0.0, 20_000.0), params[b + 2].clamp(0.0, 1.0));
+        let idx = e.oscillators.len() - 1;
+        e.oscillators[idx].phase = params[b + 3].clamp(0.0, 1.0);
+        e.oscillators[idx].pulse_width = params[b + 4].clamp(0.01, 0.99);
+    }
+    Some((e, if seed == 0 { 1 } else { seed }))
+}
+
 /// Render a preset SFX by its stable numeric index — the GUI-facing
 /// `play_sound` entry point. The index order is: `0`=Coin, `1`=Jump, `2`=Zap,
 /// `3`=Shoot, `4`=Explode, `5`=Powerup, `6`=Hurt, `7`=Click, `8`=Bang,
