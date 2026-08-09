@@ -232,6 +232,56 @@ pub fn send_frame_init(recv: Id, s: Sel, x: f64, y: f64, w: f64, h: f64) -> Id {
     f(recv, s, x, y, w, h)
 }
 
+/// A returned `CGPoint`/`NSPoint` — two `f64` fields.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Point {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// A returned `CGRect`/`NSRect` — origin then size, four `f64` fields.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+/// Zero-arg, `CGPoint`-returning send — e.g. `-[NSEvent locationInWindow]`.
+/// A two-`f64` struct is a homogeneous floating-point aggregate, so arm64
+/// returns it in `v0`/`v1` rather than through the `sret` pointer the
+/// `objc_msgSend_stret` variant exists for — which is why this can be a
+/// plain typed cast of `objc_msgSend` like every other send here. Confirmed
+/// against the `cocoa_data` ABI database (`NSEvent locationInWindow` →
+/// `ret_class: h2`), not assumed.
+pub fn send0_point(recv: Id, s: Sel) -> Point {
+    let f: extern "C" fn(Id, Sel) -> Point = unsafe { std::mem::transmute(msg_send_ptr()) };
+    f(recv, s)
+}
+
+/// Zero-arg, `CGRect`-returning send — e.g. `-[NSView bounds]`. Four `f64`
+/// fields is still an HFA (`cocoa_data`: `NSView bounds` → `ret_class: h4`),
+/// returned in `v0..v3`; see [`send0_point`].
+pub fn send0_rect(recv: Id, s: Sel) -> Rect {
+    let f: extern "C" fn(Id, Sel) -> Rect = unsafe { std::mem::transmute(msg_send_ptr()) };
+    f(recv, s)
+}
+
+/// `-[NSView convertPoint:fromView:]` — converts a point from another view's
+/// coordinates (or window base coordinates when `from` is nil) into the
+/// receiver's. The `CGPoint` argument's two `f64` members are passed
+/// independently in `v0`/`v1` (the HFA argument rule, same as
+/// [`send_frame_init`]), the view in `x2`; `cocoa_data` gives
+/// `arg_classes: h2,g` and `ret_class: h2`.
+pub fn send_convert_point(recv: Id, s: Sel, x: f64, y: f64, from: Id) -> Point {
+    let f: extern "C" fn(Id, Sel, f64, f64, Id) -> Point =
+        unsafe { std::mem::transmute(msg_send_ptr()) };
+    f(recv, s, x, y, from)
+}
+
 /// `-initWithContentRect:styleMask:backing:defer:` on `NSWindow`.
 pub fn send_window_init(
     recv: Id,
