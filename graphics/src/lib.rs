@@ -1,5 +1,6 @@
 //! The layered retro game pane (`../docs/DESIGN.md`).
 pub mod blitter;
+pub mod direct_pane;
 pub mod indexed_pane;
 pub mod input;
 pub mod shader_pane;
