@@ -19,8 +19,8 @@
 //! [`draw_text`]: TextOverlay::draw_text
 
 /// Glyph geometry, in un-scaled font pixels.
-const GLYPH_W: u32 = 5; // columns per glyph
-const GLYPH_H: u32 = 7; // rows per glyph
+pub const GLYPH_W: u32 = 5; // columns per glyph
+pub const GLYPH_H: u32 = 7; // rows per glyph
 /// Horizontal advance per character = glyph width + one spacing column.
 const GLYPH_ADVANCE: u32 = GLYPH_W + 1;
 
@@ -49,7 +49,7 @@ fragment float4 fmain(VOut in [[stage_in]], texture2d<float> tex [[texture(0)]])
 // 4..0 are the `GLYPH_W` columns left-to-right (bit 4 = leftmost, bit 0 =
 // rightmost). Read a row in binary to see the glyph, e.g. 0x0E == 0b01110 ==
 // ".###.".
-type Glyph = [u8; GLYPH_H as usize];
+pub type Glyph = [u8; GLYPH_H as usize];
 
 /// `0`-`9`, indexed by `digit - '0'`.
 const DIGIT_GLYPHS: [Glyph; 10] = [
@@ -102,7 +102,10 @@ const PLACEHOLDER_GLYPH: Glyph = [0x1F, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1F];
 
 /// The 5x7 bitmask for `ch`. Lowercase folds to uppercase; anything without a
 /// dedicated glyph falls back to [`PLACEHOLDER_GLYPH`]. Space is blank.
-fn glyph_for(ch: char) -> Glyph {
+/// The 5x7 bitmap for `ch` (rows top-to-bottom, bit 4 = leftmost column).
+/// Public so `direct_pane`'s sibling text plane can bake the same font into a
+/// GPU atlas — one font, two renderers, no second table to drift.
+pub fn glyph_for(ch: char) -> Glyph {
     let up = ch.to_ascii_uppercase();
     match up {
         ' ' => [0; 7],
