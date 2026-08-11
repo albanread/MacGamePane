@@ -170,10 +170,32 @@ impl DirectPane {
     }
 
     /// The buffer the host should write RIGHT NOW. Changes after every
-    /// [`render`](Self::render), which is why a host must re-read it each
-    /// frame rather than caching it.
+    /// [`render`](Self::render).
+    ///
+    /// Prefer [`buffer_ptrs`](Self::buffer_ptrs) when the writer is a separate
+    /// thread or VM: it cannot observe this rotation at the instant the
+    /// renderer performs it, so handing it "the current one" races — it starts
+    /// the next frame before the rotation happens and writes the buffer being
+    /// displayed. Publish the whole set and let both sides pick by frame count
+    /// instead.
     pub fn backbuffer_ptr(&self) -> *mut u8 {
         self.buffers[self.write].contents() as *mut u8
+    }
+
+    /// How many buffers rotate.
+    pub fn buffer_count(&self) -> usize {
+        NUM_BUFFERS
+    }
+
+    /// EVERY buffer, in rotation order. `render` draws buffer `n % count` for
+    /// the `n`th frame, so a writer that counts its own frames the same way
+    /// agrees about which buffer is safe to write with no synchronisation
+    /// between them.
+    pub fn buffer_ptrs(&self) -> Vec<*mut u8> {
+        self.buffers
+            .iter()
+            .map(|b| b.contents() as *mut u8)
+            .collect()
     }
 
     /// Total writable bytes in the current buffer — `stride * height`, which
