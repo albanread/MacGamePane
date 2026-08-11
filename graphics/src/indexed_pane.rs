@@ -44,7 +44,7 @@ vertex VOut vmain(uint vid [[vertex_id]]) {
 fragment float4 fmain(VOut in [[stage_in]],
                        constant Uniforms& u [[buffer(0)]],
                        texture2d<uint> indexTex [[texture(0)]],
-                       constant float4* palette [[buffer(1)]]) {
+                       constant uchar4* palette [[buffer(1)]]) {
     uint screenX = uint(in.uv.x * u.viewport_w);
     uint screenY = uint(in.uv.y * u.viewport_h);
     uint worldX = uint(int(screenX) + int(u.scroll_x));
@@ -53,7 +53,11 @@ fragment float4 fmain(VOut in [[stage_in]],
     if (ci == 0u) { discard_fragment(); }
     uint k;
     if (ci < 16u) { k = screenY * 16u + ci; } else { k = uint(u.viewport_h) * 16u + (ci - 16u); }
-    return palette[k];
+    // The palette is RGBA BYTES, not floats: four bytes an entry instead of
+    // sixteen, no conversion when a demo sets a colour, and — the reason it
+    // matters — a layout a guest VM can write directly with ordinary byte
+    // stores. Normalising here is one divide in the shader.
+    return float4(palette[k]) / 255.0;
 }
 "#;
 
@@ -82,9 +86,10 @@ pub struct IndexedPane {
     pub(crate) textures: Vec<metal::Texture>,
     pub(crate) dirty: Vec<bool>,
     /// `viewport_height * 16` per-line entries, then 240 global entries.
-    palette: Vec<[f32; 4]>,
+    /// Entry count. The palette itself lives ONLY in `palette_buffer` — see
+    /// `set_rgb`.
+    palette_len: usize,
     palette_buffer: metal::Buffer,
-    palette_dirty: bool,
     pipeline: metal::RenderPipelineState,
 }
 
@@ -120,12 +125,25 @@ impl IndexedPane {
             .collect();
 
         let palette_len = (viewport_height as usize) * 16 + 240;
-        let palette = vec![[0.0f32, 0.0, 0.0, 1.0]; palette_len];
-        let palette_buffer = device.new_buffer_with_data(
-            palette.as_ptr() as *const std::ffi::c_void,
-            (palette_len * std::mem::size_of::<[f32; 4]>()) as u64,
+        // The palette lives HERE and nowhere else. There is no CPU mirror to
+        // upload, because there is nothing to upload FROM: `set_rgb` writes
+        // these bytes, and so does a guest through `palette_ptr`. One buffer,
+        // one truth, and no way for a per-frame upload to copy a stale copy
+        // over a guest's work — which is exactly what a mirror would have done
+        // the moment the guest started writing.
+        let palette_buffer = device.new_buffer(
+            (palette_len * 4) as u64,
             metal::MTLResourceOptions::StorageModeShared,
         );
+        unsafe {
+            let p = palette_buffer.contents() as *mut u8;
+            for i in 0..palette_len {
+                std::ptr::write(p.add(i * 4 + 3), 255); // opaque
+                std::ptr::write(p.add(i * 4), 0);
+                std::ptr::write(p.add(i * 4 + 1), 0);
+                std::ptr::write(p.add(i * 4 + 2), 0);
+            }
+        }
 
         let options = metal::CompileOptions::new();
         let library = device.new_library_with_source(HEADER, &options)?;
@@ -151,9 +169,8 @@ impl IndexedPane {
             buffers,
             textures,
             dirty: vec![true; NUM_BUFFERS],
-            palette,
+            palette_len,
             palette_buffer,
-            palette_dirty: true,
             pipeline,
         };
         pane.load_default_palette();
@@ -198,8 +215,7 @@ impl IndexedPane {
     pub fn set_rgb(&mut self, index: u8, r: u8, g: u8, b: u8) {
         assert!(index >= 16, "index 0..15 are per-line — use set_line_rgb");
         let k = (self.viewport_height as usize) * 16 + (index as usize - 16);
-        self.palette[k] = [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0];
-        self.palette_dirty = true;
+        self.write_palette(k, r, g, b);
     }
 
     /// Per-scanline colour, index in 1..=15 (0 is always transparent, never
@@ -211,8 +227,50 @@ impl IndexedPane {
         );
         assert!(line < self.viewport_height, "line out of range");
         let k = (line as usize) * 16 + index as usize;
-        self.palette[k] = [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0];
-        self.palette_dirty = true;
+        self.write_palette(k, r, g, b);
+    }
+
+    /// Store one entry into the shared buffer — the single place the palette
+    /// is written from this side.
+    fn write_palette(&mut self, k: usize, r: u8, g: u8, b: u8) {
+        if k >= self.palette_len {
+            return;
+        }
+        // SAFETY: `k` is bounds-checked against the entry count the buffer was
+        // allocated for, and the buffer is shared, CPU-writable memory owned
+        // by this pane for its whole life.
+        unsafe {
+            let p = (self.palette_buffer.contents() as *mut u8).add(k * 4);
+            std::ptr::write(p, r);
+            std::ptr::write(p.add(1), g);
+            std::ptr::write(p.add(2), b);
+            std::ptr::write(p.add(3), 255);
+        }
+    }
+
+    /// The palette buffer itself — GPU-shared RGBA bytes a guest can write
+    /// directly, which is what turns per-frame palette work from a command
+    /// per entry into a store per byte (the copper-bars case: 240 commands a
+    /// frame became none).
+    ///
+    /// Layout, and it is worth stating exactly because a writer has to
+    /// address it: `viewport_height` groups of 16 PER-LINE entries first, so
+    /// line `y`'s colour index `i` (1..15) is entry `y * 16 + i`; then the 240
+    /// GLOBAL entries, so index `c` (16..255) is entry
+    /// `viewport_height * 16 + (c - 16)`. Four bytes each, R G B A, and A
+    /// should be 255 — the shader divides all four by 255.
+    pub fn palette_ptr(&self) -> *mut u8 {
+        self.palette_buffer.contents() as *mut u8
+    }
+
+    /// Total palette entries: `viewport_height * 16 + 240`.
+    pub fn palette_entries(&self) -> usize {
+        self.palette_len
+    }
+
+    /// Where the 240 global entries begin, in ENTRIES.
+    pub fn palette_global_base(&self) -> usize {
+        (self.viewport_height as usize) * 16
     }
 
     /// A basic, functional starting palette: a 16-step per-line grayscale
@@ -370,13 +428,6 @@ impl IndexedPane {
     /// changed since the last call up to the GPU. Call once per frame
     /// before [`Self::render`].
     pub fn upload(&mut self) {
-        if self.palette_dirty {
-            let ptr = self.palette_buffer.contents() as *mut [f32; 4];
-            unsafe {
-                std::ptr::copy_nonoverlapping(self.palette.as_ptr(), ptr, self.palette.len())
-            };
-            self.palette_dirty = false;
-        }
         for slot in 0..NUM_BUFFERS {
             if !self.dirty[slot] {
                 continue;
@@ -540,19 +591,33 @@ mod tests {
 
     #[test]
     fn palette_index_math_matches_the_per_line_vs_global_split() {
+        // Reads the SHARED BUFFER, because that is now the only copy: the
+        // palette has no CPU mirror to check against, which is precisely what
+        // stops an upload ever clobbering a guest's direct writes.
         let mut pane = test_pane();
+        let entry = |pane: &IndexedPane, k: usize| -> [u8; 4] {
+            // SAFETY: k is within palette_entries, and the buffer is shared
+            // CPU-readable memory owned by the pane.
+            unsafe {
+                let p = pane.palette_ptr().add(k * 4);
+                [*p, *p.add(1), *p.add(2), *p.add(3)]
+            }
+        };
+
         pane.set_line_rgb(5, 3, 10, 20, 30);
-        let k_line = 5 * 16 + 3;
-        assert_eq!(
-            pane.palette[k_line],
-            [10.0 / 255.0, 20.0 / 255.0, 30.0 / 255.0, 1.0]
-        );
+        assert_eq!(entry(&pane, 5 * 16 + 3), [10, 20, 30, 255]);
 
         pane.set_rgb(200, 40, 50, 60);
-        let k_global = (pane.viewport_height as usize) * 16 + (200 - 16);
+        let k_global = pane.palette_global_base() + (200 - 16);
+        assert_eq!(entry(&pane, k_global), [40, 50, 60, 255]);
         assert_eq!(
-            pane.palette[k_global],
-            [40.0 / 255.0, 50.0 / 255.0, 60.0 / 255.0, 1.0]
+            pane.palette_global_base(),
+            (pane.viewport_height as usize) * 16,
+            "the globals begin after every line's sixteen"
+        );
+        assert_eq!(
+            pane.palette_entries(),
+            (pane.viewport_height as usize) * 16 + 240
         );
     }
 
