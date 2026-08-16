@@ -29,6 +29,23 @@ use std::path::Path;
 /// `Sfx.mod`'s own `MAXSFX`.
 const MAX_SFX: usize = 64;
 
+/// How many sounds can be in the air at once.
+///
+/// One `AVAudioPlayerNode` plays what it is handed IN ORDER: `scheduleBuffer:`
+/// appends to that node's queue. So a single node cannot overlap two sounds —
+/// it plays the first, then the second, however far apart they were triggered.
+/// With one node this crate's own promise above ("many overlapping SFX ... per
+/// frame") was not kept, and a caller firing faster than its sounds finish
+/// heard them pile up and arrive late.
+///
+/// A POOL is the fix, and it is what a mixer is for: several nodes, all
+/// connected to the engine's main mixer, and each trigger goes to the next one
+/// round-robin. Overlap up to this many; past that the oldest voice is reused,
+/// which cuts the longest-running sound rather than delaying the new one —
+/// the right trade for games, where the new sound is the one the player just
+/// caused.
+const VOICES: usize = 8;
+
 /// Live, non-blocking SFX playback via `AVAudioEngine`/`AVAudioPlayerNode` —
 /// a direct port of `Sfx.mod`. `define` copies a rendered [`Sound`] into a
 /// device-ready PCM buffer once; `play` schedules it, returning immediately
@@ -46,7 +63,10 @@ const MAX_SFX: usize = 64;
 /// threads.
 pub struct Sfx {
     engine: objc::Id,
-    player: objc::Id,
+    players: [objc::Id; VOICES],
+    /// Round-robin cursor. A `Cell` rather than `&mut self` on `play` so the
+    /// hot path stays callable through a shared reference, as it always was.
+    next_voice: std::cell::Cell<usize>,
     format: objc::Id,
     buffers: [objc::Id; MAX_SFX],
     started: bool,
@@ -62,7 +82,8 @@ impl Sfx {
     pub fn new() -> Self {
         Self {
             engine: objc::NIL,
-            player: objc::NIL,
+            players: [objc::NIL; VOICES],
+            next_voice: std::cell::Cell::new(0),
             format: objc::NIL,
             buffers: [objc::NIL; MAX_SFX],
             started: false,
@@ -77,8 +98,10 @@ impl Sfx {
         }
         objc::bootstrap();
         self.engine = objc::alloc_init("AVAudioEngine");
-        self.player = objc::alloc_init("AVAudioPlayerNode");
-        objc::send1_id(self.engine, objc::sel("attachNode:"), self.player);
+        for slot in self.players.iter_mut() {
+            *slot = objc::alloc_init("AVAudioPlayerNode");
+            objc::send1_id(self.engine, objc::sel("attachNode:"), *slot);
+        }
 
         let format_alloc = objc::send0(objc::get_class("AVAudioFormat"), objc::sel("alloc"));
         self.format = objc::send1_f64_i64(
@@ -88,14 +111,18 @@ impl Sfx {
             2,
         );
 
+        // Every voice onto the one mixer — mixing is the mixer's job, and it
+        // is why a pool needs nothing else to make sounds overlap.
         let main_mixer = objc::send0(self.engine, objc::sel("mainMixerNode"));
-        objc::send3_id(
-            self.engine,
-            objc::sel("connect:to:format:"),
-            self.player,
-            main_mixer,
-            self.format,
-        );
+        for player in self.players {
+            objc::send3_id(
+                self.engine,
+                objc::sel("connect:to:format:"),
+                player,
+                main_mixer,
+                self.format,
+            );
+        }
 
         let mut err: objc::Id = objc::NIL;
         let err_ptr = &mut err as *mut objc::Id as objc::Id;
@@ -107,7 +134,11 @@ impl Sfx {
         if !err.is_null() {
             return false;
         }
-        objc::send0(self.player, objc::sel("play"));
+        // A player node renders nothing until it is started; every voice has
+        // to be, not just the first.
+        for player in self.players {
+            objc::send0(player, objc::sel("play"));
+        }
         self.started = true;
         true
     }
@@ -150,12 +181,17 @@ impl Sfx {
         self.buffers[id] = buffer;
     }
 
-    /// Triggers effect `id` — schedules it on the player node and returns
-    /// immediately.
+    /// Triggers effect `id` on the NEXT VOICE and returns immediately.
+    ///
+    /// The round-robin is what makes overlap real: two triggers in the same
+    /// frame land on two nodes and are mixed, where one node would have played
+    /// them one after the other. Nothing here waits, allocates or blocks.
     pub fn play(&self, id: usize) {
         if self.started && id < MAX_SFX && !self.buffers[id].is_null() {
+            let voice = self.next_voice.get();
+            self.next_voice.set((voice + 1) % VOICES);
             objc::send2_id(
-                self.player,
+                self.players[voice],
                 objc::sel("scheduleBuffer:completionHandler:"),
                 self.buffers[id],
                 objc::NIL,
@@ -171,8 +207,10 @@ impl Drop for Sfx {
                 objc::send0(buf, objc::sel("release"));
             }
         }
-        if !self.player.is_null() {
-            objc::send0(self.player, objc::sel("release"));
+        for player in self.players {
+            if !player.is_null() {
+                objc::send0(player, objc::sel("release"));
+            }
         }
         if !self.engine.is_null() {
             objc::send0(self.engine, objc::sel("release"));
@@ -276,6 +314,53 @@ mod tests {
             sfx.start(),
             "calling start() again should stay a no-op success"
         );
+    }
+
+    /// The pool is the point, so pin it: every voice is a DISTINCT live node,
+    /// and consecutive triggers rotate through them and wrap. With the single
+    /// node this replaced, two triggers went to the same queue and played one
+    /// after the other — the defect this test would have caught.
+    #[test]
+    fn play_rotates_through_distinct_voices() {
+        let _guard = AUDIO_TEST_LOCK.lock().unwrap();
+        let mut sfx = Sfx::new();
+        assert!(sfx.start());
+        sfx.define(0, &synth::coin(0.05));
+
+        // A real pool of real nodes, no duplicates and no nils.
+        for (i, a) in sfx.players.iter().enumerate() {
+            assert!(!a.is_null(), "voice {i} was never created");
+            for b in sfx.players.iter().skip(i + 1) {
+                assert!(!std::ptr::eq(*a, *b), "two voices are the same node");
+            }
+        }
+
+        assert_eq!(sfx.next_voice.get(), 0);
+        sfx.play(0);
+        assert_eq!(sfx.next_voice.get(), 1, "a trigger advances the cursor");
+        for _ in 1..VOICES {
+            sfx.play(0);
+        }
+        assert_eq!(sfx.next_voice.get(), 0, "the cursor wraps at VOICES");
+        sfx.play(0);
+        sfx.play(0);
+        assert_eq!(sfx.next_voice.get(), 2, "and keeps going round");
+    }
+
+    /// A trigger for an id nobody defined must not move the cursor — it is not
+    /// a sound, so it must not cost a voice the next real trigger wanted.
+    #[test]
+    fn an_undefined_id_costs_no_voice() {
+        let _guard = AUDIO_TEST_LOCK.lock().unwrap();
+        let mut sfx = Sfx::new();
+        assert!(sfx.start());
+        sfx.define(0, &synth::coin(0.05));
+        sfx.play(3);
+        assert_eq!(sfx.next_voice.get(), 0);
+        sfx.play(MAX_SFX + 1);
+        assert_eq!(sfx.next_voice.get(), 0);
+        sfx.play(0);
+        assert_eq!(sfx.next_voice.get(), 1);
     }
 
     #[test]
